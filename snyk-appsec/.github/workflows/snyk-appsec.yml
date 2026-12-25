@@ -1,13 +1,10 @@
-﻿name: Snyk SCA & SAST Main-Branch PR Gate
+﻿name: Snyk SCA & SAST Main-Branch Manual Scan
 
 on:
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch:
 
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
 
 jobs:
   snyk-scan-and-notify:
@@ -64,31 +61,6 @@ jobs:
             fs.writeFileSync('reports/snyk-combined-report.html', html);
           "
 
-      - name: Post PR comment
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            let sca = 'n/a', sast = 'n/a';
-            try {
-              const j = JSON.parse(fs.readFileSync('reports/snyk-sca.json','utf8'));
-              const v = j.vulnerabilities || [];
-              sca = `SCA: ${v.length} issue(s)`;
-            } catch(e) {}
-            try {
-              const j = JSON.parse(fs.readFileSync('reports/snyk-sast.json','utf8'));
-              const r = (j.runs && j.runs[0] && j.runs[0].results) || [];
-              sast = `SAST: ${r.length} issue(s)`;
-            } catch(e) {}
-            const body = `### Snyk AppSec Scan Summary\n- ${sca}\n- ${sast}\n\nFull HTML report attached as artifact \`snyk-combined-report\`.`;
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body
-            });
-
       - name: Upload HTML report artifact
         uses: actions/upload-artifact@v4
         with:
@@ -103,7 +75,7 @@ jobs:
           secure: true
           username: ${{ env.REPORT_EMAIL }}
           password: ${{ env.GMAIL_APP_PASSWORD }}
-          subject: "Snyk AppSec Scan Report - PR #${{ github.event.pull_request.number }}"
+          subject: "Snyk AppSec Scan Report - main (Run #${{ github.run_number }})"
           to: ${{ env.REPORT_EMAIL }}
           from: ${{ env.REPORT_EMAIL }}
           html_body: file://reports/snyk-combined-report.html
