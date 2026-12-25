@@ -1,0 +1,13 @@
+{
+  "name": "ollama-code-scanner",
+  "version": "1.0.0",
+  "description": "Local LLM-based OWASP Top 10 static code scanner powered by Ollama with Gmail reporting",
+  "main": "scanner.js",
+  "scripts": {
+    "scan": "node scanner.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "nodemailer": "^6.9.16"
+  }
+}

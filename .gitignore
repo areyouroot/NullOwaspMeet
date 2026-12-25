@@ -3,3 +3,6 @@ reports/
 *.sarif
 snyk-*.json
 .env
+ollama-code-scanner/.env
+ollama-code-scanner/node_modules/
+ollama-code-scanner/reports/

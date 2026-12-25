@@ -1,4 +1,4 @@
-﻿name: Snyk SCA & SAST Main-Branch Manual Scan
+name: Snyk SCA, SAST & Custom DAST AppSec Scan
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  snyk-scan-and-notify:
+  appsec-scan-and-notify:
     runs-on: ubuntu-latest
     env:
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -24,50 +24,58 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Install Snyk CLI & snyk-to-html
-        run: |
-          npm install -g snyk snyk-to-html
+      - name: Install Playwright Chromium for DAST
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Snyk CLI
+        run: npm install -g snyk
 
       - name: Snyk Open Source (SCA) scan
         id: sca
         continue-on-error: true
         run: |
-          mkdir -p reports
+          mkdir -p reports/screenshots
           snyk test --json > reports/snyk-sca.json || true
-          snyk-to-html -i reports/snyk-sca.json -o reports/snyk-sca.html || true
 
       - name: Snyk Code (SAST) scan
         id: sast
         continue-on-error: true
         run: |
           snyk code test --json > reports/snyk-sast.json || true
-          snyk-to-html -i reports/snyk-sast.json -o reports/snyk-sast.html || true
 
-      - name: Build combined HTML report
+      - name: Start app & run custom DAST scan
         run: |
-          node -e "
-            const fs = require('fs');
-            const wrap = (title, body) => \`<h2>\${title}</h2>\${body}\`;
-            let sca = '', sast = '';
-            try { sca = fs.readFileSync('reports/snyk-sca.html','utf8'); } catch(e){ sca = '<pre>No SCA report</pre>'; }
-            try { sast = fs.readFileSync('reports/snyk-sast.html','utf8'); } catch(e){ sast = '<pre>No SAST report</pre>'; }
-            const html = \`<!doctype html><html><head><meta charset='utf-8'><title>Snyk Combined Report</title></head><body><h1>Snyk SCA + SAST Report</h1>\${wrap('SCA (Open Source)', sca)}\${wrap('SAST (Code)', sast)}</body></html>\`;
-            fs.writeFileSync('reports/snyk-combined-report.html', html);
-          "
+          mkdir -p reports/screenshots
+          node server.js > reports/server.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
 
-      - name: Upload HTML report artifact
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/health > /dev/null; then
+              echo "App is ready"
+              break
+            fi
+            sleep 1
+          done
+
+          node dast/dast-scanner.js
+
+      - name: Build combined SAST + SCA + DAST HTML report
+        run: node scripts/generate-report.js
+
+      - name: Upload AppSec report & screenshots artifact
         uses: actions/upload-artifact@v4
         with:
-          name: snyk-combined-report
-          path: reports/snyk-combined-report.html
+          name: appsec-combined-report
+          path: reports/
 
-      - name: Email report via Gmail SMTP
+      - name: Email combined report & screenshots via Gmail SMTP
         uses: dawidd6/action-send-mail@v3
         with:
           server_address: smtp.gmail.com
@@ -75,7 +83,8 @@ jobs:
           secure: true
           username: ${{ env.REPORT_EMAIL }}
           password: ${{ env.GMAIL_APP_PASSWORD }}
-          subject: "Snyk AppSec Scan Report - main (Run #${{ github.run_number }})"
+          subject: "Combined AppSec Report (SAST + SCA + DAST) - main (Run #${{ github.run_number }})"
           to: ${{ env.REPORT_EMAIL }}
           from: ${{ env.REPORT_EMAIL }}
-          html_body: file://reports/snyk-combined-report.html
+          html_body: file://reports/combined-appsec-report.html
+          attachments: reports/combined-appsec-report.html,reports/screenshots/*.png

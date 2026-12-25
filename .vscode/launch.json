@@ -1,0 +1,40 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Ollama Code Scanner (Run .env Target)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/ollama-code-scanner/scanner.js",
+      "cwd": "${workspaceFolder}/ollama-code-scanner",
+      "envFile": "${workspaceFolder}/ollama-code-scanner/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Ollama Code Scanner (Scan server.js)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/ollama-code-scanner/scanner.js",
+      "cwd": "${workspaceFolder}/ollama-code-scanner",
+      "args": ["${workspaceFolder}/server.js"],
+      "envFile": "${workspaceFolder}/ollama-code-scanner/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "NullOwaspMeet Vulnerable Server",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server.js",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Custom DAST Scanner",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/dast/dast-scanner.js",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}
