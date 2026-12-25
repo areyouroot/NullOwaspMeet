@@ -1,0 +1,23 @@
+{
+  "name": "snyk-appsec-demo",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^4.17.1",
+    "lodash": "^4.17.15",
+    "marked": "^0.3.6",
+    "node-serialize": "^0.0.4",
+    "snyk": "^1.1310.0"
+  }
+}
