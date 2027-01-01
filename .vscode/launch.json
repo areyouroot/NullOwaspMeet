@@ -2,16 +2,20 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Ollama Code Scanner (Run .env Target)",
+      "name": "Launch LLM Scanner",
       "type": "node",
       "request": "launch",
-      "program": "${workspaceFolder}/ollama-code-scanner/scanner.js",
       "cwd": "${workspaceFolder}/ollama-code-scanner",
+      "runtimeExecutable": "${workspaceFolder}/ollama-code-scanner/node_modules/.bin/electron",
+      "windows": {
+        "runtimeExecutable": "${workspaceFolder}/ollama-code-scanner/node_modules/electron/dist/electron.exe"
+      },
+      "args": ["."],
       "envFile": "${workspaceFolder}/ollama-code-scanner/.env",
       "console": "integratedTerminal"
     },
     {
-      "name": "Ollama Code Scanner (Scan server.js)",
+      "name": "Ollama Code Scanner (CLI - Scan server.js)",
       "type": "node",
       "request": "launch",
       "program": "${workspaceFolder}/ollama-code-scanner/scanner.js",

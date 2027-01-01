@@ -1,11 +1,12 @@
-# Ollama Code Scanner
+# Ollama Code Scanner (Electron UI + CLI)
 
-A local LLM-based static security scanner powered by **Ollama**. It recursively walks a target path, **automatically ignores its own folder (`ollama-code-scanner/`)**, splits files into chunks sized to the selected model's context window, prompts the model with OWASP Top 10 examples, generates HTML + JSON reports, and emails the report via Gmail SMTP.
+A local LLM-based static security scanner powered by **Ollama** with an **Electron desktop UI**. It lets you pick a target folder or file in the UI, **automatically ignores its own folder (`ollama-code-scanner/`)**, splits files into chunks sized to the selected model's context window, prompts the model with OWASP Top 10 examples, generates HTML + JSON reports, and emails the report via Gmail SMTP.
 
 ---
 
 ## Features
 
+- **Electron Desktop UI**: Browse for a target folder or file directly in the UI (no hardcoded target path in `.env`), adjust model/context/email settings, monitor live progress and logs, view findings in real time, and open the HTML report with one click.
 - **Any Ollama Model**: Set `OLLAMA_MODEL` in `.env` (e.g., `qwen2.5-coder:7b`, `llama3.1:8b`, `codellama:7b`, `deepseek-coder-v2`).
 - **Context-Aware Chunking**: Queries `POST /api/show` on Ollama to detect the model's `context_length` / `num_ctx` (or uses `OLLAMA_CONTEXT_LENGTH` / `OLLAMA_MAX_REQUEST_CHARS` overrides) and splits large files cleanly by line boundaries.
 - **Self-Exclusion**: Always ignores `ollama-code-scanner/` (its own code, `.env`, `node_modules`, and `reports`) as well as `.git`, `node_modules`, `reports`, and binary/lock files.
@@ -22,7 +23,7 @@ A local LLM-based static security scanner powered by **Ollama**. It recursively 
    ollama pull qwen2.5-coder:7b
    ```
 
-2. **Install scanner dependencies**:
+2. **Install scanner & Electron dependencies**:
    ```bash
    cd ollama-code-scanner
    npm install
@@ -38,7 +39,6 @@ A local LLM-based static security scanner powered by **Ollama**. It recursively 
    OLLAMA_MODEL=qwen2.5-coder:7b
    OLLAMA_CONTEXT_LENGTH=0
    OLLAMA_MAX_REQUEST_CHARS=0
-   SCAN_TARGET_PATH=..
    SCAN_IGNORE_DIRS=node_modules,.git,reports,dist,build,coverage,.vscode
    SEND_EMAIL=true
    EMAIL_FROM=your-email@gmail.com
@@ -46,6 +46,7 @@ A local LLM-based static security scanner powered by **Ollama**. It recursively 
    GMAIL_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
    EMAIL_SUBJECT=Ollama LLM Code Security Scan Report
    ```
+   > **Note:** Target path is **not** set in `.env` — you select the folder or file directly in the Electron UI (or pass it as a CLI argument).
 
 ### Getting a Gmail App Password
 1. Enable **2-Step Verification** on your Google Account.
@@ -56,19 +57,27 @@ A local LLM-based static security scanner powered by **Ollama**. It recursively 
 
 ## Running the Scanner
 
+### Electron UI (Recommended)
+```bash
+cd ollama-code-scanner
+npm start
+```
+In the UI:
+1. Click **Browse Folder** or **Browse File** to choose what to scan.
+2. Review/adjust Ollama model, context length, or Gmail settings (pre-loaded from `.env`).
+3. Click **Start Scan** and watch live progress, logs, and findings.
+4. Click **Open HTML Report** when finished.
+
 ### CLI
 ```bash
-# Scan the path configured in .env (SCAN_TARGET_PATH)
-npm run scan
-
-# Or pass a specific file or directory as an argument
+# Pass a target directory or file as an argument
 node scanner.js ../server.js
 ```
 
 ### VS Code (`launch.json`)
 Open the **Run and Debug** panel in VS Code and choose:
-- **Ollama Code Scanner (Run .env Target)** — Scans `SCAN_TARGET_PATH` from `.env`
-- **Ollama Code Scanner (Scan server.js)** — Scans only `server.js`
+- **Launch LLM Scanner** — Launches the Electron desktop app with `.env` loaded
+- **Ollama Code Scanner (CLI - Scan server.js)** — Runs CLI scan on `server.js`
 
 ---
 

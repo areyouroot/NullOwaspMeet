@@ -69,4 +69,6 @@ npm run dast
 
 ## 4. Ollama LLM Code Scanner (`ollama-code-scanner/`)
 
+Includes an **Electron Desktop UI** (`npm start` in `ollama-code-scanner/` or **Launch LLM Scanner** in `.vscode/launch.json`) where you pick the target folder/file to scan, monitor live progress, view findings, and email reports via Gmail SMTP.
+
 See [`ollama-code-scanner/README.md`](ollama-code-scanner/README.md) for full setup, `.env` configuration, chunking details, Gmail App Password setup, and VS Code `launch.json` usage.

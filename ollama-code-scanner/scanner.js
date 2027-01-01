@@ -2,16 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const nodemailer = require("nodemailer");
 
-require("dotenv").config({ path: path.join(__dirname, ".env") });
-
 const TOOL_DIR = path.resolve(__dirname);
 const REPORTS_DIR = path.join(TOOL_DIR, "reports");
-fs.mkdirSync(REPORTS_DIR, { recursive: true });
-
-const OLLAMA_BASE_URL = (process.env.OLLAMA_BASE_URL || "http://localhost:11434").replace(/\/+$/, "");
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen2.5-coder:7b";
-const ENV_CONTEXT_LENGTH = Number(process.env.OLLAMA_CONTEXT_LENGTH || 0);
-const ENV_MAX_CHARS = Number(process.env.OLLAMA_MAX_REQUEST_CHARS || 0);
 
 const DEFAULT_IGNORE_DIRS = new Set([
   "node_modules",
@@ -23,12 +15,6 @@ const DEFAULT_IGNORE_DIRS = new Set([
   ".vscode",
   "ollama-code-scanner",
 ]);
-
-const extraIgnores = (process.env.SCAN_IGNORE_DIRS || "")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
-for (const dir of extraIgnores) DEFAULT_IGNORE_DIRS.add(dir);
 
 const SKIP_EXTENSIONS = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".svg",
@@ -68,6 +54,22 @@ Respond ONLY with valid JSON matching this exact schema:
 }
 If there are no security issues in this chunk, return {"secure": true, "findings": []}.`;
 
+function loadEnvConfig() {
+  require("dotenv").config({ path: path.join(TOOL_DIR, ".env"), override: true });
+  return {
+    ollamaBaseUrl: (process.env.OLLAMA_BASE_URL || "http://localhost:11434").replace(/\/+$/, ""),
+    ollamaModel: process.env.OLLAMA_MODEL || "qwen2.5-coder:7b",
+    contextLength: Number(process.env.OLLAMA_CONTEXT_LENGTH || 0),
+    maxRequestChars: Number(process.env.OLLAMA_MAX_REQUEST_CHARS || 0),
+    ignoreDirs: process.env.SCAN_IGNORE_DIRS || "node_modules,.git,reports,dist,build,coverage,.vscode",
+    sendEmail: String(process.env.SEND_EMAIL || "false").toLowerCase() === "true",
+    emailFrom: process.env.EMAIL_FROM || "",
+    emailTo: process.env.EMAIL_TO || "",
+    gmailAppPassword: process.env.GMAIL_APP_PASSWORD || "",
+    emailSubject: process.env.EMAIL_SUBJECT || "Ollama LLM Code Security Scan Report",
+  };
+}
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -77,34 +79,41 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function isSelfOrIgnored(fullPath) {
+function buildIgnoreSet(ignoreDirsCsv) {
+  const set = new Set(DEFAULT_IGNORE_DIRS);
+  const extras = String(ignoreDirsCsv || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const dir of extras) set.add(dir);
+  return set;
+}
+
+function isSelfOrIgnored(fullPath, ignoreSet) {
   const resolved = path.resolve(fullPath);
-  // Always ignore the ollama-code-scanner tool folder itself
   if (resolved === TOOL_DIR || resolved.startsWith(TOOL_DIR + path.sep)) {
     return true;
   }
-  const base = path.basename(resolved);
-  if (DEFAULT_IGNORE_DIRS.has(base)) return true;
-  return false;
+  return ignoreSet.has(path.basename(resolved));
 }
 
-function collectFiles(targetPath) {
+function collectFiles(targetPath, ignoreSet) {
   const resolvedTarget = path.resolve(targetPath);
   if (!fs.existsSync(resolvedTarget)) {
     throw new Error(`Target path does not exist: ${resolvedTarget}`);
   }
   const stat = fs.statSync(resolvedTarget);
   if (stat.isFile()) {
-    return isSelfOrIgnored(resolvedTarget) ? [] : [resolvedTarget];
+    return isSelfOrIgnored(resolvedTarget, ignoreSet) ? [] : [resolvedTarget];
   }
 
   const results = [];
   function walk(dir) {
-    if (isSelfOrIgnored(dir)) return;
+    if (isSelfOrIgnored(dir, ignoreSet)) return;
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
-      if (isSelfOrIgnored(full)) continue;
+      if (isSelfOrIgnored(full, ignoreSet)) continue;
       if (entry.isDirectory()) {
         walk(full);
       } else if (entry.isFile()) {
@@ -118,15 +127,15 @@ function collectFiles(targetPath) {
   return results;
 }
 
-async function detectModelBudget() {
-  let contextTokens = ENV_CONTEXT_LENGTH > 0 ? ENV_CONTEXT_LENGTH : 8192;
+async function detectModelBudget(ollamaBaseUrl, ollamaModel, overrideCtx, overrideMaxChars, log) {
+  let contextTokens = overrideCtx > 0 ? overrideCtx : 8192;
 
-  if (ENV_CONTEXT_LENGTH <= 0) {
+  if (overrideCtx <= 0) {
     try {
-      const res = await fetch(`${OLLAMA_BASE_URL}/api/show`, {
+      const res = await fetch(`${ollamaBaseUrl}/api/show`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: OLLAMA_MODEL }),
+        body: JSON.stringify({ model: ollamaModel }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -143,13 +152,12 @@ async function detectModelBudget() {
         }
       }
     } catch (err) {
-      console.warn(`Could not query Ollama /api/show (${err.message}); using fallback context ${contextTokens}.`);
+      log(`Could not query Ollama /api/show (${err.message}); using fallback context ${contextTokens}.`);
     }
   }
 
-  // Reserve ~35% of context for system prompt + OWASP examples + JSON output; ~3.5 chars/token
   const usableTokens = Math.max(1024, Math.floor(contextTokens * 0.65) - 900);
-  const maxChunkChars = ENV_MAX_CHARS > 0 ? ENV_MAX_CHARS : Math.max(2000, Math.floor(usableTokens * 3.5));
+  const maxChunkChars = overrideMaxChars > 0 ? overrideMaxChars : Math.max(2000, Math.floor(usableTokens * 3.5));
 
   return { contextTokens, maxChunkChars };
 }
@@ -164,29 +172,18 @@ function splitFileIntoChunks(filePath, content, maxChunkChars) {
   for (let i = 0; i < lines.length; i++) {
     const numbered = `${i + 1}: ${lines[i]}`;
     if (currentChars + numbered.length + 1 > maxChunkChars && currentLines.length > 0) {
-      chunks.push({
-        filePath,
-        startLine,
-        endLine: i,
-        text: currentLines.join("\n"),
-      });
+      chunks.push({ filePath, startLine, endLine: i, text: currentLines.join("\n") });
       currentLines = [];
       currentChars = 0;
       startLine = i + 1;
     }
-    // If a single line exceeds maxChunkChars, truncate safely
     const safeLine = numbered.length > maxChunkChars ? numbered.slice(0, maxChunkChars) : numbered;
     currentLines.push(safeLine);
     currentChars += safeLine.length + 1;
   }
 
   if (currentLines.length > 0) {
-    chunks.push({
-      filePath,
-      startLine,
-      endLine: lines.length,
-      text: currentLines.join("\n"),
-    });
+    chunks.push({ filePath, startLine, endLine: lines.length, text: currentLines.join("\n") });
   }
 
   return chunks;
@@ -207,7 +204,7 @@ function parseLlmJson(rawText) {
   return { secure: true, findings: [], parseError: true };
 }
 
-async function analyzeChunkWithOllama(relPath, chunk, chunkNum, totalChunks, contextTokens) {
+async function analyzeChunkWithOllama(ollamaBaseUrl, ollamaModel, relPath, chunk, chunkNum, totalChunks, contextTokens) {
   const prompt = `${OWASP_SYSTEM_PROMPT}
 
 File: ${relPath} (Lines ${chunk.startLine}-${chunk.endLine}, Chunk ${chunkNum}/${totalChunks})
@@ -215,11 +212,11 @@ File: ${relPath} (Lines ${chunk.startLine}-${chunk.endLine}, Chunk ${chunkNum}/$
 ${chunk.text}
 \`\`\``;
 
-  const res = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+  const res = await fetch(`${ollamaBaseUrl}/api/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: OLLAMA_MODEL,
+      model: ollamaModel,
       prompt,
       format: "json",
       stream: false,
@@ -302,32 +299,27 @@ function buildHtmlReport(summary, findings) {
 </html>`;
 }
 
-async function sendEmailReport(htmlPath, jsonPath, summary, findingsCount) {
-  if (String(process.env.SEND_EMAIL || "false").toLowerCase() !== "true") {
-    console.log("SEND_EMAIL is not true; skipping email notification.");
-    return;
+async function sendEmailReport(cfg, htmlPath, jsonPath, summary, findingsCount, log) {
+  if (!cfg.sendEmail) {
+    log("SEND_EMAIL is disabled; skipping email notification.");
+    return "skipped";
   }
-
-  const from = process.env.EMAIL_FROM;
-  const to = process.env.EMAIL_TO;
-  const pass = process.env.GMAIL_APP_PASSWORD;
-
-  if (!from || !to || !pass) {
-    console.warn("Missing EMAIL_FROM, EMAIL_TO, or GMAIL_APP_PASSWORD in .env; skipping email.");
-    return;
+  if (!cfg.emailFrom || !cfg.emailTo || !cfg.gmailAppPassword) {
+    log("Missing EMAIL_FROM, EMAIL_TO, or GMAIL_APP_PASSWORD; skipping email.");
+    return "missing_credentials";
   }
 
   const transporter = nodemailer.createTransport({
     service: "gmail",
-    auth: { user: from, pass },
+    auth: { user: cfg.emailFrom, pass: cfg.gmailAppPassword },
   });
 
   const html = fs.readFileSync(htmlPath, "utf8");
-  const subject = `${process.env.EMAIL_SUBJECT || "Ollama LLM Code Security Scan Report"} (${findingsCount} findings - ${summary.model})`;
+  const subject = `${cfg.emailSubject} (${findingsCount} findings - ${summary.model})`;
 
   await transporter.sendMail({
-    from,
-    to,
+    from: cfg.emailFrom,
+    to: cfg.emailTo,
     subject,
     html,
     attachments: [
@@ -336,64 +328,111 @@ async function sendEmailReport(htmlPath, jsonPath, summary, findingsCount) {
     ],
   });
 
-  console.log(`Email report sent to ${to} via Gmail SMTP.`);
+  log(`Email report sent to ${cfg.emailTo} via Gmail SMTP.`);
+  return "sent";
 }
 
-async function main() {
-  const rawTarget = process.argv[2] || process.env.SCAN_TARGET_PATH || "..";
-  const targetPath = path.isAbsolute(rawTarget) ? rawTarget : path.resolve(TOOL_DIR, rawTarget);
+async function runScan(options = {}, onProgress = () => {}) {
+  fs.mkdirSync(REPORTS_DIR, { recursive: true });
+  const envCfg = loadEnvConfig();
+  const cfg = {
+    ...envCfg,
+    ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined && v !== "")),
+  };
 
-  console.log(`Ollama Code Scanner starting...`);
-  console.log(`Target: ${targetPath}`);
-  console.log(`Self-ignored tool dir: ${TOOL_DIR}`);
+  const log = (message) => {
+    console.log(message);
+    onProgress({ type: "log", message });
+  };
 
-  const { contextTokens, maxChunkChars } = await detectModelBudget();
-  console.log(`Model: ${OLLAMA_MODEL} | Context: ${contextTokens} tokens | Max chunk size: ${maxChunkChars} chars`);
+  if (!cfg.targetPath) {
+    throw new Error("Target path is required. Select a folder/file in the UI or pass it as a CLI argument.");
+  }
 
-  const files = collectFiles(targetPath);
-  console.log(`Discovered ${files.length} files to scan (tool folder excluded).`);
+  const targetPath = path.isAbsolute(cfg.targetPath)
+    ? cfg.targetPath
+    : path.resolve(TOOL_DIR, cfg.targetPath);
 
-  const allFindings = [];
-  let chunksScanned = 0;
+  log(`Ollama Code Scanner starting...`);
+  log(`Target: ${targetPath}`);
+  log(`Self-ignored tool dir: ${TOOL_DIR}`);
 
+  const { contextTokens, maxChunkChars } = await detectModelBudget(
+    cfg.ollamaBaseUrl,
+    cfg.ollamaModel,
+    Number(cfg.contextLength || 0),
+    Number(cfg.maxRequestChars || 0),
+    log
+  );
+  log(`Model: ${cfg.ollamaModel} | Context: ${contextTokens} tokens | Max chunk size: ${maxChunkChars} chars`);
+
+  const ignoreSet = buildIgnoreSet(cfg.ignoreDirs);
+  const files = collectFiles(targetPath, ignoreSet);
+  log(`Discovered ${files.length} files to scan (tool folder excluded).`);
+
+  const workItems = [];
   for (const file of files) {
     const relPath = path.relative(targetPath, file) || path.basename(file);
     const content = fs.readFileSync(file, "utf8");
     if (!content.trim()) continue;
-
     const chunks = splitFileIntoChunks(relPath, content, maxChunkChars);
-    for (let i = 0; i < chunks.length; i++) {
-      chunksScanned++;
-      console.log(`Scanning ${relPath} [chunk ${i + 1}/${chunks.length}, lines ${chunks[i].startLine}-${chunks[i].endLine}]...`);
-      try {
-        const result = await analyzeChunkWithOllama(relPath, chunks[i], i + 1, chunks.length, contextTokens);
-        if (Array.isArray(result.findings)) {
-          for (const f of result.findings) {
-            allFindings.push({
-              file: relPath,
-              severity: f.severity || "Medium",
-              owasp: f.owasp || "OWASP Top 10",
-              title: f.title || "Potential Security Issue",
-              line: f.line || `${chunks[i].startLine}-${chunks[i].endLine}`,
-              evidence: f.evidence || "",
-              remediation: f.remediation || "",
-            });
-          }
+    chunks.forEach((chunk, idx) => {
+      workItems.push({ relPath, chunk, chunkNum: idx + 1, totalChunks: chunks.length });
+    });
+  }
+
+  const allFindings = [];
+  const totalWork = workItems.length;
+
+  for (let i = 0; i < totalWork; i++) {
+    const item = workItems[i];
+    onProgress({
+      type: "progress",
+      current: i + 1,
+      total: totalWork,
+      file: item.relPath,
+      chunkNum: item.chunkNum,
+      totalChunks: item.totalChunks,
+    });
+    log(`Scanning ${item.relPath} [chunk ${item.chunkNum}/${item.totalChunks}, lines ${item.chunk.startLine}-${item.chunk.endLine}]...`);
+    try {
+      const result = await analyzeChunkWithOllama(
+        cfg.ollamaBaseUrl,
+        cfg.ollamaModel,
+        item.relPath,
+        item.chunk,
+        item.chunkNum,
+        item.totalChunks,
+        contextTokens
+      );
+      if (Array.isArray(result.findings)) {
+        for (const f of result.findings) {
+          const finding = {
+            file: item.relPath,
+            severity: f.severity || "Medium",
+            owasp: f.owasp || "OWASP Top 10",
+            title: f.title || "Potential Security Issue",
+            line: f.line || `${item.chunk.startLine}-${item.chunk.endLine}`,
+            evidence: f.evidence || "",
+            remediation: f.remediation || "",
+          };
+          allFindings.push(finding);
+          onProgress({ type: "finding", finding });
         }
-      } catch (err) {
-        console.error(`Error scanning ${relPath} chunk ${i + 1}:`, err.message);
       }
+    } catch (err) {
+      log(`Error scanning ${item.relPath} chunk ${item.chunkNum}: ${err.message}`);
     }
   }
 
   const summary = {
-    model: OLLAMA_MODEL,
-    ollamaUrl: OLLAMA_BASE_URL,
+    model: cfg.ollamaModel,
+    ollamaUrl: cfg.ollamaBaseUrl,
     targetPath,
     contextTokens,
     maxChunkChars,
     filesScanned: files.length,
-    chunksScanned,
+    chunksScanned: totalWork,
     findingsCount: allFindings.length,
     finishedAt: new Date().toISOString(),
   };
@@ -404,13 +443,20 @@ async function main() {
   fs.writeFileSync(jsonPath, JSON.stringify({ summary, findings: allFindings }, null, 2));
   fs.writeFileSync(htmlPath, buildHtmlReport(summary, allFindings), "utf8");
 
-  console.log(`Scan complete! ${allFindings.length} findings across ${files.length} files (${chunksScanned} chunks).`);
-  console.log(`Reports saved:\n  - ${jsonPath}\n  - ${htmlPath}`);
+  log(`Scan complete! ${allFindings.length} findings across ${files.length} files (${totalWork} chunks).`);
+  log(`Reports saved:\n  - ${jsonPath}\n  - ${htmlPath}`);
 
-  await sendEmailReport(htmlPath, jsonPath, summary, allFindings.length);
+  const emailStatus = await sendEmailReport(cfg, htmlPath, jsonPath, summary, allFindings.length, log);
+
+  return { summary, findings: allFindings, jsonPath, htmlPath, emailStatus };
 }
 
-main().catch((err) => {
-  console.error("Ollama Code Scanner failed:", err);
-  process.exit(1);
-});
+module.exports = { runScan, loadEnvConfig };
+
+if (require.main === module) {
+  const cliTarget = process.argv[2];
+  runScan({ targetPath: cliTarget }).catch((err) => {
+    console.error("Ollama Code Scanner failed:", err.message);
+    process.exit(1);
+  });
+}

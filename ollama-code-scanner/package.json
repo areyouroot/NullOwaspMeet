@@ -1,13 +1,18 @@
 {
   "name": "ollama-code-scanner",
   "version": "1.0.0",
-  "description": "Local LLM-based OWASP Top 10 static code scanner powered by Ollama with Gmail reporting",
-  "main": "scanner.js",
+  "description": "Local LLM-based OWASP Top 10 static code scanner powered by Ollama with Electron UI & Gmail reporting",
+  "main": "main.js",
   "scripts": {
+    "start": "electron .",
+    "ui": "electron .",
     "scan": "node scanner.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
     "nodemailer": "^6.9.16"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1"
   }
 }

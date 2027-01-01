@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ollama Code Scanner</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div>
+        <h1>Ollama Code Scanner</h1>
+        <p class="subtitle">Local LLM-powered OWASP Top 10 static security scanner (self-excluding)</p>
+      </div>
+      <div class="actions">
+        <button id="openReportBtn" class="btn secondary" disabled>Open HTML Report</button>
+        <button id="startScanBtn" class="btn primary">Start Scan</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>1. Target Path (Required)</h2>
+      <p class="hint">Choose a folder or file to scan. The <code>ollama-code-scanner</code> folder itself is always ignored.</p>
+      <div class="target-row">
+        <input id="targetPath" type="text" placeholder="Select a folder or file to scan..." />
+        <button id="pickFolderBtn" class="btn secondary">Browse Folder</button>
+        <button id="pickFileBtn" class="btn secondary">Browse File</button>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>2. Ollama Model &amp; Context</h2>
+        <div class="form-grid">
+          <label>Ollama URL
+            <input id="ollamaBaseUrl" type="text" />
+          </label>
+          <label>Model Name
+            <input id="ollamaModel" type="text" />
+          </label>
+          <label>Context Length (0 = auto)
+            <input id="contextLength" type="number" min="0" />
+          </label>
+          <label>Max Chunk Chars (0 = auto)
+            <input id="maxRequestChars" type="number" min="0" />
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>3. Gmail SMTP Report</h2>
+        <div class="form-grid">
+          <label class="checkbox-label">
+            <input id="sendEmail" type="checkbox" />
+            <span>Send email report after scan</span>
+          </label>
+          <div></div>
+          <label>From (Gmail)
+            <input id="emailFrom" type="email" />
+          </label>
+          <label>To (Recipient)
+            <input id="emailTo" type="email" />
+          </label>
+          <label class="full-width">Gmail App Password
+            <input id="gmailAppPassword" type="password" placeholder="16-character App Password" />
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="progress-header">
+        <h2>4. Scan Progress</h2>
+        <span id="statusText" class="status-pill">Idle</span>
+      </div>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <div id="progressLabel" class="hint">Waiting to start...</div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>5. Findings (<span id="findingsCount">0</span>)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Severity</th>
+                <th>File &amp; Line</th>
+                <th>OWASP / Issue</th>
+                <th>Remediation</th>
+              </tr>
+            </thead>
+            <tbody id="findingsBody">
+              <tr><td colspan="4" class="empty">No findings yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>6. Live Scanner Logs</h2>
+        <pre id="logOutput" class="logs"></pre>
+      </section>
+    </div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>
